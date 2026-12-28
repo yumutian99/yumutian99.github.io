@@ -101,10 +101,18 @@ button{font:inherit;cursor:pointer}
 /* Intro and layout */
 main.wrap{padding:34px 0 28px}
 .intro{padding:0 4px 18px}
-#publish,#cloud,#form{scroll-margin-top:96px}
+#publish,#cloud,#form,#my-posts{scroll-margin-top:96px}
 #publish{margin:0 0 24px;border-color:var(--field-line);animation:none}
 #publish h2{font-family:var(--font-sans);letter-spacing:0;font-size:21px;margin:0}
 #ghform{align-items:end}
+#my-posts{margin:0 0 24px;animation:none}
+#my-posts summary{cursor:pointer;color:var(--active);font-size:18px;font-weight:700}
+.post-list{padding:0;margin:8px 0 0;list-style:none}
+.post-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 16px;padding:10px 0;border-top:1px solid var(--line)}
+.post-row strong{overflow-wrap:anywhere}
+.post-row small{color:var(--sub);display:block}
+.post-row .cloud-form{margin:0}
+#editing:not([hidden]){margin:0 0 16px}
 .token-field{flex:1 1 280px;min-width:0;max-width:540px}
 .token-help{flex-basis:100%;margin:0;color:var(--secondary);font-size:13px}
 .token-help a,.publish-jump{text-decoration:underline;text-underline-offset:3px;color:var(--active);font-weight:700}
@@ -220,6 +228,7 @@ textarea{resize:vertical;min-height:250px;line-height:1.8;display:block}
   .top{height:auto;padding:12px 0;gap:8px}
   .head-right{gap:5px;min-width:0}
   .head-right .back-link{padding-inline:7px}
+  .head-right .blog-nav{display:none}
   .brand svg{width:30px;height:30px}
   .brand-name{font-size:20px}
   .brand-sub{display:none}
@@ -273,7 +282,8 @@ textarea{resize:vertical;min-height:250px;line-height:1.8;display:block}
     <div class="head-right">
       <a class="pill" href="#cloud"><i></i><span id="syncmode">草稿自动暂存 · 仅本机</span></a>
       <a class="back-link publish-nav" href="#publish">一键发布</a>
-      <a class="back-link" href="https://yumutian99.github.io/">看博客 ↗</a>
+      <button type="button" class="back-link posts-nav" aria-controls="my-posts">我的文章</button>
+      <a class="back-link blog-nav" href="https://yumutian99.github.io/">看博客 ↗</a>
     </div>
   </div>
 </header>
@@ -309,8 +319,19 @@ textarea{resize:vertical;min-height:250px;line-height:1.8;display:block}
     </div>
     <small id="ghstate" class="cloud-state" aria-live="polite"></small>
   </section>
+  <details class="card cloud" id="my-posts">
+    <summary>我的文章</summary>
+    <p class="cloud-note">在这里修改、下线或恢复博客里的文章。下线只隐藏博客页面，原文仍保存在公开仓库。</p>
+    <p id="posts-setup" class="cloud-note" hidden>先<a class="publish-jump" href="#publish">设置一键发布</a>，然后就能管理文章。</p>
+    <div class="cloud-form" id="posts-tools" hidden>
+      <button type="button" class="mini-btn plain" id="posts-refresh">刷新列表</button>
+    </div>
+    <small id="posts-status" class="cloud-state" role="status"></small>
+    <ul class="post-list" id="posts-list"></ul>
+  </details>
   <div class="layout">
     <form id="form" class="card form-card">
+      <div id="editing" class="token-help" hidden><strong id="editing-title"></strong><br>保存时会更新这篇文章，网址不变。</div>
       <div class="group">
         <div class="group-head"><h2>基本信息</h2><span>标题、日期与分类</span></div>
         <div class="grid">
@@ -335,8 +356,9 @@ textarea{resize:vertical;min-height:250px;line-height:1.8;display:block}
       </div>
       <div class="actions">
         <small id="state" aria-live="polite"></small>
-        <a class="publish-jump" href="#publish">前往一键发布 ↑</a>
         <div class="bar">
+          <a class="publish-jump" id="publish-jump" href="#publish">前往一键发布 ↑</a>
+          <button class="primary" type="button" id="save-edit" hidden>保存修改</button>
           <button class="plain">下载文章 .md</button>
           <button type="button" id="exportdraft" class="plain">导出草稿</button>
           <button type="button" id="importdraft" class="plain">导入草稿</button>
@@ -395,7 +417,7 @@ const fields=['title','slug','day','category','tags','cover','summary','body'];
 const covers=['hills','night','sea','fall'];
 const cats=['生活','技术','阅读','随笔'];
 const today=new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
-let coverBlob=null,coverUrl='';
+let coverBlob=null,coverUrl='',editingPost=null,ghBusy=false;
 const CLOUD={url:'https://iogkdapfcxmitltfjmwz.supabase.co',key:'sb_publishable_Kjuc7TjHyv8VFzAqMsc2rQ_uSnzQyYp'};
 const AUTH_REDIRECT='https://yumutian99.github.io/write.html';
 const GH={owner:'yumutian99',repo:'yumutian99.github.io',branch:'main',tokenKey:'yumu-gh-token'};
@@ -411,10 +433,22 @@ function values(){
  const v=Object.fromEntries(fields.map(k=>[k,find(k).value.trim()]));
  v.category=categoryValue();
  v.cover=coverValue();
+ if(editingPost)v.editingPost=editingPost;
  return v;
 }
 function clean(s){return s.replace(/[^a-zA-Z0-9\u4e00-\u9fff]+/g,'-').slice(0,48).replace(/^-+|-+$/g,'')}
+function isPostFile(name){return typeof name==='string'&&/^\d{4}-\d{2}-\d{2}-[^/\\]+\.md$/i.test(name)}
+function setEditing(post){
+ editingPost=post&&isPostFile(post.name)&&/^[0-9a-f]{40}$/.test(post.sha||'')?post:null;
+ find('editing').hidden=!editingPost;
+ find('save-edit').hidden=!editingPost;
+ find('publish-jump').hidden=!!editingPost;
+ find('editing-title').textContent=editingPost?'正在修改：'+editingPost.title:'';
+ find('day').readOnly=find('slug').readOnly=!!editingPost;
+ find('ghpublish').textContent=editingPost?'保存修改':'一键发布';
+}
 function filename(){
+ if(editingPost)return editingPost.name;
  const {day,title,slug}=values();
  return (day||today)+'-'+(clean(slug)||clean(title)||'note')+'.md';
 }
@@ -461,6 +495,7 @@ function download(data,type,file){
 }
 function apply(d){
  const text=v=>typeof v==='string'?v:'';
+ setEditing(d.editingPost);
  find('title').value=text(d.title);
  find('slug').value=text(d.slug);
  find('day').value=/^\d{4}-\d{2}-\d{2}$/.test(d.day||'')?d.day:today;
@@ -711,7 +746,7 @@ find('clear').onclick=()=>{
  clearTimeout(pushTimer);
  if(coverUrl){URL.revokeObjectURL(coverUrl);coverUrl=''}
  coverBlob=null;
- form.reset();find('day').value=today;
+ setEditing(null);form.reset();find('day').value=today;
  refresh();find('state').textContent='已清空草稿';
  if(cloudConfigured()&&session){
   setCloudState('正在清空云端草稿…');
@@ -739,7 +774,8 @@ function buildMarkdown(){
  if(isCustomCover()&&!cover){find('state').textContent='请选择一张封面图片，或把配图改回内置场景';return null}
  const data={title,category,tags:tags.split(/[,，]/).map(v=>v.trim()).filter(Boolean),cover};
  if(summary)data.summary=summary;
- const text='---\n'+Object.entries(data).map(([k,v])=>k+': '+JSON.stringify(v)).join('\n')+'\n---\n\n'+body+'\n';
+ const extra=editingPost?.extra||'';
+ const text='---\n'+Object.entries(data).map(([k,v])=>k+': '+JSON.stringify(v)).join('\n')+(extra?'\n'+extra:'')+'\n---\n\n'+body+'\n';
  return {file:filename(),text,data};
 }
 form.onsubmit=e=>{
@@ -757,6 +793,9 @@ function renderGh(){
  find('ghready').hidden=!has;
  badge.className='cloud-badge'+(has?' on':'');
  badge.textContent=has?'已保存授权码':'未设置';
+ find('posts-tools').hidden=!has;
+ find('posts-setup').hidden=has;
+ if(!has){find('posts-list').replaceChildren();find('posts-status').textContent='';}
  find('ghnote').textContent=has
   ?'写完文章并确认可以公开后，点「一键发布」。网站通常在几分钟内更新。'
   :'第一次用，先把 GitHub 授权码粘贴到下面。保存后，这个浏览器就能一键发文。';
@@ -806,6 +845,104 @@ async function ghVerify(){
  if(!repo||!repo.permissions||!repo.permissions.push){const error=Error('这个授权码没有写入权限，请把仓库 Contents 权限设为 Read and write');error.status=403;throw error}
  return repo;
 }
+function postSource(info){
+ if(info?.encoding!=='base64'||typeof info.content!=='string'||!/^[0-9a-f]{40}$/.test(info.sha||''))throw Error('无法读取文章原文');
+ return new TextDecoder().decode(Uint8Array.from(atob(info.content),c=>c.charCodeAt(0))).replace(/^\uFEFF/,'').replace(/\r\n/g,'\n');
+}
+function splitPost(text){
+ const match=text.match(/^---\n([\s\S]*?)\n---(\n[\s\S]*|$)/);
+ if(!match)throw Error('无法识别文章格式');
+ return {header:match[1],tail:match[2]};
+}
+function articleHeader(header){
+ return header.split(/\n(?=[A-Za-z_][\w-]*:)/).filter(part=>part.trim());
+}
+async function loadPost(name){
+ const info=await ghApi(ghContentPath('_posts/'+name)+'?ref='+encodeURIComponent(GH.branch));
+ const text=postSource(info),{header,tail}=splitPost(text);
+ const draft=parseMarkdown(name,text);
+ const parts=articleHeader(header);
+ const published=parts.find(part=>/^published:/.test(part));
+ const extra=parts.filter(part=>!/^(title|category|tags|cover|summary):/.test(part)).join('\n');
+ return {name,sha:info.sha,draft,parts,tail,extra,offline:/^published:\s*false\s*(?:#[^\n]*)?$/i.test(published||'')};
+}
+function postButton(label,action){
+ const button=document.createElement('button');
+ button.type='button';button.className='mini-btn plain';button.textContent=label;
+ button.onclick=action;
+ return button;
+}
+function editArticle(post){
+ if(ghBusy)return;
+ if((find('title').value.trim()||find('body').value.trim())&&!confirm('打开旧文会替换编辑区的当前草稿。要继续吗？若要保留草稿，请取消并先导出。'))return;
+ apply({...post.draft,editingPost:{name:post.name,sha:post.sha,title:post.draft.title||post.name,extra:post.extra,offline:post.offline}});
+ find('form').scrollIntoView();
+ find('title').focus({preventScroll:true});
+ find('state').textContent=save()?'已打开旧文。改好后点「保存修改」。':'已打开旧文，本机暂存不可用。';
+}
+async function toggleArticle(post){
+ if(ghBusy)return;
+ const status=find('posts-status'),verb=post.offline?'恢复上线':'下线';
+ if(!confirm(verb+'《'+(post.draft.title||post.name)+'》？网站更新后生效。'))return;
+ ghBusy=true;
+ status.textContent='正在'+verb+'…';
+ try{
+  const parts=post.parts.filter(part=>!/^published:/.test(part));
+  if(!post.offline)parts.push('published: false');
+  const text='---\n'+parts.join('\n')+'\n---'+post.tail;
+  const result=await ghPutContent('_posts/'+post.name,b64text(text),verb+'文章：'+(post.draft.title||post.name),post.sha);
+  if(editingPost?.name===post.name&&editingPost.sha===post.sha&&result?.content?.sha){
+   const extra=articleHeader(editingPost.extra).filter(part=>!/^published:/.test(part));
+   if(!post.offline)extra.push('published: false');
+   setEditing({...editingPost,sha:result.content.sha,offline:!post.offline,extra:extra.join('\n')});
+   save();
+  }
+  await refreshPosts(verb+'已提交，网站正在更新。');
+ }catch(err){status.textContent=verb+'失败：'+err.message+'。可刷新列表后重试。';}
+ finally{ghBusy=false;}
+}
+async function refreshPosts(message=''){
+ if(!ghToken())return;
+ const list=find('posts-list'),status=find('posts-status'),button=find('posts-refresh');
+ if(button.disabled)return;
+ const token=ghToken();
+ button.disabled=true;
+ list.replaceChildren();
+ status.textContent='正在加载文章…';
+ try{
+  const entries=await ghApi(ghContentPath('_posts')+'?ref='+encodeURIComponent(GH.branch));
+  if(!Array.isArray(entries))throw Error('无法读取文章列表');
+  const names=entries.filter(item=>item.type==='file'&&isPostFile(item.name)).map(item=>item.name).sort().reverse();
+  let skipped=0;
+  for(let i=0;i<names.length;i+=6){
+   const batch=await Promise.allSettled(names.slice(i,i+6).map(loadPost));
+   if(token!==ghToken())return;
+   for(const result of batch){
+    if(result.status!=='fulfilled'){skipped++;continue;}
+    const post=result.value,row=document.createElement('li'),info=document.createElement('div');
+    const title=document.createElement('strong'),meta=document.createElement('small'),actions=document.createElement('div');
+    row.className='post-row';actions.className='cloud-form';
+    title.textContent=post.draft.title||post.name;
+    meta.textContent=post.name.slice(0,10)+' · '+(post.offline?'已下线':'公开');
+    info.append(title,meta);
+    actions.append(postButton('编辑',()=>editArticle(post)),postButton(post.offline?'恢复上线':'下线',()=>toggleArticle(post)));
+    row.append(info,actions);list.append(row);
+   }
+  }
+  if(token===ghToken())status.textContent=[message,skipped?'有 '+skipped+' 篇未能读取，请刷新重试。':!names.length?'还没有文章。':''].filter(Boolean).join(' ');
+ }catch(err){if(token===ghToken())status.textContent='加载失败：'+err.message;}
+ finally{button.disabled=false;}
+}
+find('save-edit').onclick=()=>{find('publish').scrollIntoView();if(ghToken())find('ghpublish').click();else find('ghtoken').focus({preventScroll:true});};
+find('posts-refresh').onclick=()=>refreshPosts();
+find('my-posts').ontoggle=()=>{if(find('my-posts').open)refreshPosts();};
+document.querySelector('.posts-nav').onclick=()=>{
+ const panel=find('my-posts');
+ panel.setAttribute('open','');
+ panel.scrollIntoView();
+ refreshPosts();
+};
+if(location.hash==='#my-posts')find('my-posts').open=true;
 find('ghsave').onclick=async()=>{
  const token=find('ghtoken').value.trim();
  if(!/^(github_pat_|ghp_|gho_|ghu_|ghs_|ghr_)[A-Za-z0-9_]+$/.test(token)||token.length<20){setGhState('请粘贴正确的 GitHub 授权码（以 github_pat_ 开头的一长串）。');return}
@@ -813,7 +950,8 @@ find('ghsave').onclick=async()=>{
  try{
   try{localStorage.setItem(GH.tokenKey,token)}catch(e){}
   await ghVerify();
-  find('ghtoken').value='';renderGh();setGhState('授权码有效，以后写完文章点「一键发布」就可以了。');
+  find('ghtoken').value='';renderGh();setGhState('授权码有效，可以发布和管理文章。');
+  if(find('my-posts').open)refreshPosts();
  }catch(err){
   try{localStorage.removeItem(GH.tokenKey)}catch(e){}
   renderGh();setGhState('授权码不能用：'+(err.message||err));
@@ -830,31 +968,41 @@ find('ghforget').onclick=()=>{
 };
 find('ghpublish').onclick=async()=>{
  if(!ghToken()){renderGh();setGhState('请先保存 GitHub 授权码。');return}
+ if(ghBusy)return;
  const doc=buildMarkdown();
  if(!doc){setGhState('请先补全标题、正文、分类和日期。');return}
  const button=find('ghpublish'),badge=find('ghbadge');
- button.disabled=true;find('ghlinks').hidden=true;
+ ghBusy=true;button.disabled=true;find('ghlinks').hidden=true;
+ const target=editingPost,custom=isCustomCover(),image=coverBlob;
  badge.className='cloud-badge wait';badge.textContent='发布中…';
  try{
-  if(isCustomCover()){
+  const postPath='_posts/'+doc.file,sha=await ghGetSha(postPath);
+  if(target&&sha!==target.sha)throw Error('文章已在别处修改，请备份当前稿件，再从「我的文章」重新打开。');
+  if(!target&&sha&&!confirm('仓库里已经有同名文章《'+doc.data.title+'》，要覆盖它吗？')){
+   setGhState('已取消发布，线上文章没有变化。');return;
+  }
+  if(custom){
+   if(!/^images\/[^/\\]+\.(?:jpe?g|png|webp|gif|avif|svg)$/i.test(doc.data.cover))throw Error('封面路径无效，请重新选择图片。');
    const coverPath=doc.data.cover,sha=await ghGetSha(coverPath);
-   if(coverBlob){
-    await ghPutContent(coverPath,b64bytes(await coverBlob.arrayBuffer()),'上传封面：'+coverPath.split('/').pop(),sha);
+   if(image){
+    await ghPutContent(coverPath,b64bytes(await image.arrayBuffer()),'上传封面：'+coverPath.split('/').pop(),sha);
     setGhState('封面图片已上传，正在发布文章…');
    }else if(!sha)throw Error('找不到封面图片，请重新选择封面图片，或先把图片上传到仓库 images/ 文件夹');
   }
-  const postPath='_posts/'+doc.file,sha=await ghGetSha(postPath);
-  if(sha&&!confirm('仓库里已经有同名文章《'+doc.data.title+'》，要覆盖它吗？')){
-   badge.className='cloud-badge on';badge.textContent='已保存授权码';setGhState('已取消发布，线上文章没有变化。');return;
+  const result=await ghPutContent(postPath,b64text(doc.text),(target?'修改文章：':'发布文章：')+doc.data.title,sha);
+  if(target&&editingPost===target&&result?.content?.sha){
+   setEditing({...target,sha:result.content.sha,title:doc.data.title});
+   save();
   }
-  await ghPutContent(postPath,b64text(doc.text),'发布文章：'+doc.data.title,sha);
+  if(find('my-posts').open)await refreshPosts();
+  if(target?.offline){setGhState('修改已保存，文章仍处于下线状态。');return;}
   const url='https://yumutian99.github.io/'+encodeURIComponent(doc.file.replace(/\.md$/,''))+'.html';
   find('ghpostlink').href=url;find('ghlinks').hidden=false;
-  setGhState('已发布！网站正在更新，约 1–2 分钟后打开下面的链接就能看到；如果暂时 404，稍等再刷新。');
+  setGhState((target?'修改已保存。':'已发布！')+'网站正在更新，稍后可以打开下面的链接查看。');
  }catch(err){
   setGhState('发布失败：'+(err.message||err));
  }finally{
-  button.disabled=false;renderGh();
+  ghBusy=false;button.disabled=false;renderGh();
  }
 };
 renderGh();
