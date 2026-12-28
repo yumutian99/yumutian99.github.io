@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{% if page.title %}{{ page.title | escape }} · {% endif %}{{ site.title | escape }}</title>
+  <meta name="description" content="{{ page.summary | default: site.description | escape }}">
+  <link rel="icon" href="mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script>try{document.documentElement.dataset.mode=localStorage.getItem('mode')||'light'}catch(e){}</script>
+  <script src="landscape.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="wrap top">
+      <a class="brand" href="index.html"><img src="mark.svg" width="40" height="40" alt="">{{ site.author | escape }}</a>
+      <nav aria-label="主导航">
+        <a href="index.html" data-tab="home">首页</a>
+        <a href="index.html#archive" data-tab="archive">归档</a>
+        <a href="index.html#tags" data-tab="tags">标签</a>
+        <a href="index.html#about" data-tab="about">关于</a>
+      </nav>
+      <div class="actions">
+        <button id="find" title="搜索文章 (/)" aria-label="搜索文章"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg></button>
+        <button id="mode" aria-label="切换深浅色"><svg viewBox="0 0 24 24" class="moon"><path d="M20.7 14A9 9 0 0 1 10 3.3 9 9 0 1 0 20.7 14Z"/></svg><svg viewBox="0 0 24 24" class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></svg></button>
+      </div>
+    </div>
+  </header>
+  <main class="wrap">{{ content }}</main>
+  <footer class="wrap"><span>© {{ site.author | escape }} · {{ site.title | escape }}</span><a href="#top" id="up">回到顶部 ↑</a></footer>
+</body>
+</html>
