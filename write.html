@@ -858,7 +858,7 @@ function articleHeader(header){
  return header.split(/\n(?=[A-Za-z_][\w-]*:)/).filter(part=>part.trim());
 }
 async function loadPost(name){
- const info=await ghApi(ghContentPath('_posts/'+name)+'?ref='+encodeURIComponent(GH.branch));
+ const info=await ghApi(ghContentPath('_posts/'+name)+'?ref='+encodeURIComponent(GH.branch),{cache:'no-store'});
  const text=postSource(info),{header,tail}=splitPost(text);
  const draft=parseMarkdown(name,text);
  const parts=articleHeader(header);
@@ -887,18 +887,31 @@ async function toggleArticle(post){
  ghBusy=true;
  status.textContent='正在'+verb+'…';
  try{
-  const parts=post.parts.filter(part=>!/^published:/.test(part));
+  const latest=await loadPost(post.name);
+  if(latest.offline!==post.offline){
+   await refreshPosts('文章已经'+(latest.offline?'下线':'恢复上线')+'。');
+   return;
+  }
+  if(latest.draft.title!==post.draft.title){
+   await refreshPosts('文章标题已经更新，请核对后再操作。');
+   return;
+  }
+  const parts=latest.parts.filter(part=>!/^published:/.test(part));
   if(!post.offline)parts.push('published: false');
-  const text='---\n'+parts.join('\n')+'\n---'+post.tail;
-  const result=await ghPutContent('_posts/'+post.name,b64text(text),verb+'文章：'+(post.draft.title||post.name),post.sha);
-  if(editingPost?.name===post.name&&editingPost.sha===post.sha&&result?.content?.sha){
+  const text='---\n'+parts.join('\n')+'\n---'+latest.tail;
+  const result=await ghPutContent('_posts/'+post.name,b64text(text),verb+'文章：'+(post.draft.title||post.name),latest.sha);
+  if(editingPost?.name===post.name&&editingPost.sha===latest.sha&&result?.content?.sha){
    const extra=articleHeader(editingPost.extra).filter(part=>!/^published:/.test(part));
    if(!post.offline)extra.push('published: false');
    setEditing({...editingPost,sha:result.content.sha,offline:!post.offline,extra:extra.join('\n')});
    save();
   }
   await refreshPosts(verb+'已提交，网站正在更新。');
- }catch(err){status.textContent=verb+'失败：'+err.message+'。可刷新列表后重试。';}
+ }catch(err){
+  if(err.status===409||err.status===422){
+   await refreshPosts('提交未完成，已刷新列表。请确认文章状态后重试。');
+  }else status.textContent=verb+'失败：'+err.message;
+ }
  finally{ghBusy=false;}
 }
 async function refreshPosts(message=''){
