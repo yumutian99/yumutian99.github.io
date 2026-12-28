@@ -1,0 +1,11 @@
+---
+layout: default
+---
+<article class="prose">
+  <a class="back" href="index.html">← 所有文章</a>
+  <h1>{{ page.title | escape }}</h1>
+  <div class="meta"><span>{{ page.category | default: '随笔' | escape }}</span><time>{{ page.date | date: "%Y.%m.%d" }}</time></div>
+  <div class="banner"><canvas data-scene="{{ page.cover | default: 'hills' | escape }}" aria-hidden="true"></canvas></div>
+  <div class="body">{{ content }}</div>
+  <div class="related">{% for tag in page.tags %}<a href="index.html#tags/{{ tag | url_encode }}"># {{ tag | escape }}</a>{% endfor %}</div>
+</article>
