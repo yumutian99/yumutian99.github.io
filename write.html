@@ -262,7 +262,7 @@ textarea{resize:vertical;min-height:250px;line-height:1.8;display:block}
       <span class="brand-name">山间手记</span><span class="brand-sub">· 写作台</span>
     </a>
     <div class="head-right">
-      <span class="pill"><i></i>草稿自动暂存 · 仅本机</span>
+      <a class="pill" href="#cloud"><i></i><span id="syncmode">草稿自动暂存 · 仅本机</span></a>
       <a class="back-link" href="https://yumutian99.github.io/">浏览博客 ↗</a>
     </div>
   </div>
@@ -271,7 +271,7 @@ textarea{resize:vertical;min-height:250px;line-height:1.8;display:block}
   <section class="intro">
     <p class="eyebrow">FIELD NOTES · WRITING DESK</p>
     <h1>写一篇新文章</h1>
-    <p class="lead">在浏览器里填写，下载后再到 GitHub 上传。草稿只保存在当前浏览器，请及时下载文章或导出草稿；换设备时用「导入草稿」继续。</p>
+    <p class="lead">草稿自动保存在当前浏览器。想换设备接着写，可在<a href="#cloud">草稿云同步</a>登录同一账号。发布时请下载文章，再上传到 GitHub。</p>
   </section>
   <div class="layout">
     <form id="form" class="card form-card">
@@ -350,7 +350,7 @@ textarea{resize:vertical;min-height:250px;line-height:1.8;display:block}
     <small id="cloudstate" class="cloud-state" aria-live="polite"></small>
   </section>
 </main>
-<footer class="wrap foot">山间手记 · 写作台<span>·</span>文件只保存在本机，提交前请确认内容可公开</footer>
+<footer class="wrap foot">山间手记 · 写作台<span>·</span>同步草稿不会发布文章，上传 GitHub 前请确认内容可公开</footer>
 <script>
 const find=id=>document.getElementById(id),form=find('form');
 const conn=navigator.connection||navigator.mozConnection||navigator.webkitConnection;
@@ -360,7 +360,7 @@ const covers=['hills','night','sea','fall'];
 const cats=['生活','技术','阅读','随笔'];
 const today=new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
 let coverBlob=null,coverUrl='';
-const CLOUD={url:'',key:''};
+const CLOUD={url:'https://iogkdapfcxmitltfjmwz.supabase.co',key:'sb_publishable_Kjuc7TjHyv8VFzAqMsc2rQ_uSnzQyYp'};
 let session=null,pushTimer=null;
 find('day').value=today;find('day').max=today;
 function isCustomCover(){return find('cover').value==='__custom'}
@@ -462,31 +462,33 @@ function parseDraft(name,text){
  return parseMarkdown(name,text);
 }
 /* Optional Supabase draft sync. Fill CLOUD.url and CLOUD.key to enable (see the manual). */
-const CL_SESSION='yumu-cloud-session';
+const CL_SESSION='yumu-cloud-session:'+CLOUD.url;
 function cloudConfigured(){return !!(CLOUD.url&&CLOUD.key)}
-function loadSession(){try{const s=JSON.parse(localStorage.getItem(CL_SESSION)||'null');return s&&s.access_token&&s.user?s:null}catch(e){return null}}
+function loadSession(){try{const s=JSON.parse(localStorage.getItem(CL_SESSION)||'null');return s&&s.access_token&&s.user?.id?s:null}catch(e){return null}}
 function saveSession(s){session=s;try{s?localStorage.setItem(CL_SESSION,JSON.stringify(s)):localStorage.removeItem(CL_SESSION)}catch(e){}}
 function adoptSession(r){
- if(!r||!r.access_token)return false;
+ if(!r?.access_token||!r.user?.id)return false;
  saveSession({access_token:r.access_token,refresh_token:r.refresh_token||'',expires_at:r.expires_at||Math.floor(Date.now()/1000)+(r.expires_in||3600),user:{id:r.user&&r.user.id,email:r.user&&r.user.email}});
  return true;
 }
 function renderCloud(){
  const configured=cloudConfigured(),badge=find('cloudbadge');
+ find('syncmode').textContent=session?'草稿自动暂存 · 云同步已开启':'草稿自动暂存 · 仅本机';
  find('cloudform').hidden=!configured||!!session;
  find('cloudup').hidden=!configured||!session;
  find('clouduser').textContent=session?(session.user.email||'已登录'):'';
  badge.className='cloud-badge'+(configured&&session?' on':'');
  badge.textContent=!configured?'未配置':session?'已连接':'未登录';
  find('cloudnote').textContent=!configured
-  ?'还没有配置云端。在写作页脚本顶部的 CLOUD 里填入 Supabase 项目地址和 anon key（步骤见维护手册），保存后即可登录并自动同步当前草稿。'
+  ?'云同步尚未启用。当前草稿保存在本机，换设备前请先导出草稿。'
   :session
-   ?'已登录。继续修改会自动保存到云端，也可以点「立即同步」手动拉取或上传；在公共电脑上用完请退出登录。'
-   :'登录后，当前草稿会自动同步到你的 Supabase 私有空间；在手机和电脑上登录同一账号即可接着写。';
+   ?'只同步当前草稿，较新的版本会覆盖旧版本。自选封面请单独保存。退出登录后，本机仍会保留草稿。'
+   :'首次使用请用项目成员邮箱注册写作账号，单独设置密码。点击邮件中的确认链接后回到本页登录。';
 }
 function setCloudState(text){find('cloudstate').textContent=text}
 async function cloudRequest(path,options={}){
- const headers=Object.assign({apikey:CLOUD.key,'Content-Type':'application/json',Authorization:'Bearer '+(session?session.access_token:CLOUD.key)},options.headers||{});
+ const headers=Object.assign({apikey:CLOUD.key,'Content-Type':'application/json'},options.headers||{});
+ if(session)headers.Authorization='Bearer '+session.access_token;
  const res=await fetch(CLOUD.url.replace(/\/+$/,'')+path,Object.assign({},options,{headers}));
  const text=await res.text();let body=null;
  if(text){try{body=JSON.parse(text)}catch(e){body=text}}
@@ -507,8 +509,9 @@ async function ensureSession(){
   return adoptSession(body);
  }catch(e){saveSession(null);return false}
 }
+function draftPath(){return '/rest/v1/drafts?name=eq.current&user_id=eq.'+encodeURIComponent(session.user.id)}
 async function cloudPull(){
- const rows=await cloudRequest('/rest/v1/drafts?name=eq.current&select=data,updated_at');
+ const rows=await cloudRequest(draftPath()+'&select=data,updated_at');
  return Array.isArray(rows)&&rows[0]?rows[0]:null;
 }
 async function cloudPush(){
@@ -527,13 +530,14 @@ async function cloudSync(){
  badge.className='cloud-badge wait';badge.textContent='同步中…';
  try{
   if(!(await ensureSession())){renderCloud();setCloudState('登录已过期，请重新登录。');return}
-  const remote=await cloudPull();
+  const active=session,remote=await cloudPull();
+  if(active!==session)return;
   let local=null,localIso='';
   try{local=localStorage.getItem('yumu-draft');localIso=localStorage.getItem('yumu-draft-updated')||''}catch(e){}
   const localTime=Date.parse(localIso)||0,remoteTime=remote?Date.parse(remote.updated_at)||0:0;
-  if(remote&&remoteTime>localTime+800){
+  if(remote&&remoteTime>localTime){
    apply(remote.data||{});writeLocal(remote.updated_at);setCloudState('已从云端更新（'+fmtClock(remote.updated_at)+'）');
-  }else if(local!==null&&(localTime>=remoteTime||!remote)){
+  }else if(local!==null&&(localTime>remoteTime||!remote)){
    const stamp=await cloudPush();setCloudState('已同步到云端（'+fmtClock(stamp)+'）');
   }else setCloudState('云端与本机已是最新');
   renderCloud();
@@ -555,15 +559,26 @@ async function cloudAuth(signup){
  const badge=find('cloudbadge');badge.className='cloud-badge wait';badge.textContent=signup?'注册中…':'登录中…';setCloudState('');
  try{
   if(signup){
-   const r=await cloudRequest('/auth/v1/signup',{method:'POST',body:JSON.stringify({email,password})});
-   if(!adoptSession(r)){renderCloud();setCloudState('注册成功，请先到邮箱点击确认链接，再回来登录。');return}
+   const r=await cloudRequest('/auth/v1/signup?redirect_to='+encodeURIComponent('https://yumutian99.github.io/write.html'),{method:'POST',body:JSON.stringify({email,password})});
+   if(!adoptSession(r)){find('cloudpass').value='';renderCloud();setCloudState('请查收确认邮件，点击链接后回到本页登录。若已注册，请直接登录。');return}
   }else{
    const r=await cloudRequest('/auth/v1/token?grant_type=password',{method:'POST',body:JSON.stringify({email,password})});
    if(!adoptSession(r))throw Error('登录失败');
   }
-  find('cloudpass').value='';renderCloud();await cloudSync();
+  find('cloudpass').value='';
+  if(localStorage.getItem('yumu-draft')!==null&&localStorage.getItem('yumu-draft-owner')!==session.user.id){
+   if(!confirm('要将本机草稿与 '+email+' 同步吗？较新的一份会覆盖较旧的一份。如需保留两份，请取消登录，先导出本机草稿。')){
+    saveSession(null);renderCloud();setCloudState('已取消同步，本机草稿未变。');return;
+   }
+  }
+  localStorage.setItem('yumu-draft-owner',session.user.id);
+  renderCloud();await cloudSync();
  }catch(err){
-  saveSession(null);renderCloud();setCloudState((signup?'注册失败：':'登录失败：')+(err.message||err));
+  const msg=String(err.message||err);
+  const help=/email address not authorized/i.test(msg)?'请使用 Supabase 项目成员的邮箱。'
+   :/email not confirmed/i.test(msg)?'请先点击邮件中的确认链接。'
+   :/invalid login credentials/i.test(msg)?'请核对写作账号的邮箱和密码。首次使用需要先在这里注册。':msg;
+  saveSession(null);renderCloud();setCloudState((signup?'注册失败：':'登录失败：')+help);
  }
 }
 find('cloudlogin').onclick=()=>cloudAuth(false);
@@ -590,7 +605,7 @@ find('savecover').onclick=()=>{
  find('state').textContent='已保存 '+file+'，请上传到仓库 images/ 文件夹。';
 };
 find('clear').onclick=()=>{
- if(!confirm('清空当前草稿并恢复默认选项？已下载和已导出的文件不受影响。'))return;
+ if(!confirm(session?'清空本机和云端的当前草稿？已下载和已导出的文件不受影响。':'清空本机当前草稿并恢复默认选项？已下载和已导出的文件不受影响。'))return;
  try{localStorage.removeItem('yumu-draft');localStorage.removeItem('yumu-draft-updated')}catch(e){}
  clearTimeout(pushTimer);
  if(coverUrl){URL.revokeObjectURL(coverUrl);coverUrl=''}
@@ -599,7 +614,7 @@ find('clear').onclick=()=>{
  refresh();find('state').textContent='已清空草稿';
  if(cloudConfigured()&&session){
   setCloudState('正在清空云端草稿…');
-  cloudRequest('/rest/v1/drafts?name=eq.current',{method:'DELETE'}).then(()=>setCloudState('本机与云端草稿已清空')).catch(err=>setCloudState('本机已清空；云端清除失败：'+(err.message||err)));
+  cloudRequest(draftPath(),{method:'DELETE'}).then(()=>setCloudState('本机与云端草稿已清空')).catch(err=>setCloudState('本机已清空；云端清除失败：'+(err.message||err)));
  }
 };
 find('exportdraft').onclick=()=>{
@@ -631,6 +646,11 @@ form.onsubmit=e=>{
 };
 session=loadSession();
 renderCloud();
+if(location.protocol==='https:'&&new URLSearchParams(location.hash.slice(1)).has('access_token')){
+ history.replaceState(null,'',location.pathname+'#cloud');
+ setCloudState('邮箱确认链接已打开，请使用写作账号登录。');
+ find('cloud').scrollIntoView();
+}
 if(cloudConfigured()&&session)cloudSync();
 </script>
 </body>
